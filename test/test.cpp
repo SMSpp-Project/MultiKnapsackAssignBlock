@@ -22,6 +22,12 @@
  * - a second load() of the same data, from memory or from a stream with
  *   comments, gives the same Block, and so does the netCDF round trip;
  *
+ * - the surrogate formulation, asked by SimpleConfiguration< int > 1, has
+ *   one more BinaryKnapsackBlock with all the items and the sum of the
+ *   capacities, the profits of the other sub-Block at 0 and one "select"
+ *   Constraint per item, with no Modification issued, and the solution of
+ *   its copy in the original formulation maps back to it;
+ *
  * - invalid data are refused.
  *
  * The solution of the instances, by a :MILPSolver and by the Lagrangian
@@ -226,6 +232,75 @@ static bool check_abstract( MultiKnapsackAssignBlock * b ,
  }
 
 /*--------------------------------------------------------------------------*/
+/// the surrogate formulation of ins, and the copy in the original one
+
+static bool check_surrogate( const Instance & ins )
+{
+ const auto n = ins.P.size();
+ std::unique_ptr< MultiKnapsackAssignBlock > b( load( ins ) );
+ auto fake = new FakeSolver();
+ b->register_Solver( fake );
+ SimpleConfiguration< int > srg( 1 );
+ b->generate_abstract_variables( & srg );
+ b->generate_abstract_constraints();
+ b->generate_objective();
+ const auto nmods = fake->get_Modification_list().size();
+ b->unregister_Solvers( true );
+
+ if( nmods )
+  return( fail( ins.name , std::to_string( nmods ) +
+		" Modification issued while generating the surrogate" ) );
+
+ auto bkb = b->get_surrogate();
+ if( ( ! b->has_surrogate() ) || ( ! bkb ) ||
+     ( b->get_nested_Blocks().size() != ins.m * ins.r + 1 ) )
+  return( fail( ins.name , "no surrogate sub-Block" ) );
+
+ double C = 0;
+ for( auto c : ins.C )
+  C += c;
+ if( ( bkb->get_Weights() != ins.W ) || ( bkb->get_Profits() != ins.P ) ||
+     ( bkb->get_Capacity() != C ) )
+  return( fail( ins.name , "wrong surrogate sub-Block" ) );
+
+ for( Index i = 0 ; i < ins.m ; ++i )
+  for( Index k = 0 ; k < ins.r ; ++k )
+   for( auto p : b->get_knapsack( i , k )->get_Profits() )
+    if( p != 0 )
+     return( fail( ins.name , "nonzero profit of an x" ) );
+
+ auto select = b->get_static_constraint_v< FRowConstraint >( "select" );
+ if( ( b->get_number_static_constraints() != 3 ) || ( ! select ) ||
+     ( select->size() != n ) )
+  return( fail( ins.name , "wrong select Constraint" ) );
+ for( Index j = 0 ; j < n ; ++j ) {
+  auto & c = ( *select )[ j ];
+  if( ( c.get_num_active_var() != ins.m + 1 ) || ( c.get_rhs() != 0 ) ||
+      ( c.get_active_var( 0 ) != bkb->get_Var( j ) ) )
+   return( fail( ins.name , "wrong select Constraint " +
+		 std::to_string( j ) ) );
+  }
+
+ // a copy in the original formulation, whose solution maps back to the
+ // M * R sub-Block
+ std::unique_ptr< MultiKnapsackAssignBlock > o( load( ins ) );
+ o->generate_abstract_variables();
+ for( Index i = 0 ; i < ins.m ; ++i )
+  for( Index k = 0 ; k < ins.r ; ++k ) {
+   auto ok = o->get_knapsack( i , k );
+   for( Index h = 0 ; h < ok->get_NItems() ; ++h )
+    ok->get_Var( h )->set_value( 1 );
+   }
+ b->map_back_solution( o.get() );
+ for( Index i = 0 ; i < ins.m ; ++i )
+  for( Index j = 0 ; j < n ; ++j )
+   if( b->get_x( i , j ) != 1 )
+    return( fail( ins.name , "solution not mapped back" ) );
+
+ return( true );
+ }
+
+/*--------------------------------------------------------------------------*/
 /// all the checks on ins
 
 static bool check( const Instance & ins )
@@ -281,6 +356,9 @@ static bool check( const Instance & ins )
   std::filesystem::remove( file );
   if( ! ( same_data( nb.get() , ins , "netCDF round trip" ) &&
 	  check_abstract( nb.get() , ins ) ) )
+   return( false );
+
+  if( ! check_surrogate( ins ) )
    return( false );
   }
  catch( const std::exception & e ) {
