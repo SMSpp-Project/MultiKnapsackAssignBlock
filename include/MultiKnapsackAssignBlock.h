@@ -90,7 +90,7 @@ namespace SMSpp_di_unipi_it
  * sum of these of the sub-Block.
  *
  * The BlockConfig can select instead the "surrogate" formulation of
- * [Lalonde, Cote, Gendron, INFORMS J. on Computing 34(2), 2022], which has
+ * [Lalonde, Cote, Gendron, INFORMS J. on Computing 34(6), 2022], which has
  * the same optimum and a stronger Lagrangian dual [see
  * generate_abstract_variables()]: a binary variable \f$ t_j \f$ tells
  * whether item j is in some knapsack, and the problem becomes
