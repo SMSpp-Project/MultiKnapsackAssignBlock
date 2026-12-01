@@ -171,16 +171,7 @@ void MultiKnapsackAssignBlock::generate_abstract_variables(
  if( AR & HasVar )  // the Variable are there already
   return;           // nothing to do
 
- switch( asked_formulation( stvv ) ) {
-  case( 0 ): break;                 // the original formulation
-  case( 1 ): add_surrogate(); break;  // the surrogate formulation
-  default:
-   throw( std::invalid_argument( "MultiKnapsackAssignBlock::"
-				 "generate_abstract_variables: invalid "
-				 "formulation" ) );
-  }
-
- Block::generate_abstract_variables();  // these of the sub-Block
+ Block::generate_abstract_variables( stvv );  // these of the sub-Block
 
  AR |= HasVar;
 
@@ -256,6 +247,36 @@ void MultiKnapsackAssignBlock::generate_abstract_constraints(
  AR |= HasCns;
 
  }  // end( MultiKnapsackAssignBlock::generate_abstract_constraints )
+
+/*--------------------------------------------------------------------------*/
+
+void MultiKnapsackAssignBlock::set_structure( Configuration * strc )
+{
+ static const std::string _prfx = "MultiKnapsackAssignBlock::set_structure: ";
+
+ const auto s = asked_structure( strc );
+ if( ( s < 0 ) || ( bool( s ) == bool( AR & HasSrg ) ) )
+  return;  // nobody is choosing, or the formulation is the one there is
+
+ if( AR & ( HasVar | HasCns ) )
+  throw( std::logic_error( _prfx + "the abstract representation has been "
+			   "generated already, hence the formulation can no "
+			   "longer be changed" ) );
+
+ if( s )
+  add_surrogate();
+ else {
+  if( ! v_Block.back()->get_registered_solvers().empty() )
+   throw( std::logic_error( _prfx + "a Solver is registered to the "
+			    "surrogate sub-Block, which can not be "
+			    "removed" ) );
+  remove_surrogate();
+  }
+
+ if( anyone_there() )
+  add_Modification( std::make_shared< NBModification >( this ) );
+
+ }  // end( MultiKnapsackAssignBlock::set_structure )
 
 /*--------------------------------------------------------------------------*/
 /*------- Methods for reading the data of the MultiKnapsackAssignBlock -----*/
@@ -335,10 +356,7 @@ Block * MultiKnapsackAssignBlock::get_R3_Block( Configuration * r3bc ,
 	     std::vector< double >( v_P ) , std::vector< double >( v_W ) ,
 	     Subset( v_K ) );
 
- // the copy has the formulation of this, which is chosen now if the
- // BlockConfig asks for the surrogate one
- if( ( ! ( AR & HasVar ) ) && ( asked_formulation( nullptr ) == 1 ) )
-  add_surrogate();
+ // the copy has the formulation of this
  if( AR & HasSrg )
   copy->add_surrogate();
 
@@ -492,19 +510,30 @@ void MultiKnapsackAssignBlock::build( const std::string & prfx )
    v_Block.push_back( bkb );
    }
 
+ // the formulation of the BlockConfig, if any
+ if( asked_structure( nullptr ) == 1 )
+  add_surrogate();
+
  }  // end( MultiKnapsackAssignBlock::build )
 
 /*--------------------------------------------------------------------------*/
 
-int MultiKnapsackAssignBlock::asked_formulation( Configuration * stvv ) const
+int MultiKnapsackAssignBlock::asked_structure( Configuration * strc ) const
 {
- if( ( ! stvv ) && f_BlockConfig )
-  stvv = f_BlockConfig->f_static_variables_Configuration;
- if( auto sci = dynamic_cast< SimpleConfiguration< int > * >( stvv ) )
-  return( sci->f_value );
- return( 0 );
+ if( ( ! strc ) && f_BlockConfig )
+  strc = f_BlockConfig->f_structure_Configuration;
+ if( ! strc )
+  return( -1 );
 
- }  // end( MultiKnapsackAssignBlock::asked_formulation )
+ auto sci = dynamic_cast< SimpleConfiguration< int > * >( strc );
+ if( ( ! sci ) || ( sci->f_value < 0 ) || ( sci->f_value > 1 ) )
+  throw( std::invalid_argument( "MultiKnapsackAssignBlock::set_structure: "
+				"the structure is a SimpleConfiguration< int "
+				">, 0 for the original formulation and 1 for "
+				"the surrogate one" ) );
+ return( sci->f_value );
+
+ }  // end( MultiKnapsackAssignBlock::asked_structure )
 
 /*--------------------------------------------------------------------------*/
 
@@ -530,6 +559,28 @@ void MultiKnapsackAssignBlock::add_surrogate( void )
  AR |= HasSrg;
 
  }  // end( MultiKnapsackAssignBlock::add_surrogate )
+
+/*--------------------------------------------------------------------------*/
+
+void MultiKnapsackAssignBlock::remove_surrogate( void )
+{
+ if( ! ( AR & HasSrg ) )  // the original formulation is there already
+  return;                 // nothing to do
+
+ delete v_Block.back();
+ v_Block.pop_back();
+
+ // the profits go back from the t_j to the x_{ij}
+ for( Index i = 0 ; i < f_M ; ++i )
+  for( Index k = 0 ; k < f_R ; ++k ) {
+   auto bkb = get_knapsack( i , k );
+   for( Index h = 0 ; h < v_Sk[ k ].size() ; ++h )
+    bkb->chg_profit( v_P[ v_Sk[ k ][ h ] ] , h + 1 , eNoMod , eNoMod );
+   }
+
+ AR &= ~HasSrg;
+
+ }  // end( MultiKnapsackAssignBlock::remove_surrogate )
 
 /*--------------------------------------------------------------------------*/
 /*----------------- End File MultiKnapsackAssignBlock.cpp ------------------*/

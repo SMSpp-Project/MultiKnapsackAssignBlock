@@ -91,8 +91,8 @@ namespace SMSpp_di_unipi_it
  *
  * The BlockConfig can select instead the "surrogate" formulation of
  * [Lalonde, Cote, Gendron, INFORMS J. on Computing 34(6), 2022], which has
- * the same optimum and a stronger Lagrangian dual [see
- * generate_abstract_variables()]: a binary variable \f$ t_j \f$ tells
+ * the same optimum and a stronger Lagrangian dual [see set_structure()]: a
+ * binary variable \f$ t_j \f$ tells
  * whether item j is in some knapsack, and the problem becomes
  * \f[
  *  \max \Bigl\{ \, \sum_{ j = 1 }^N P_j t_j \;:\;
@@ -223,21 +223,32 @@ class MultiKnapsackAssignBlock : public Block
  void deserialize( const netCDF::NcGroup & group ) override;
 
 /*--------------------------------------------------------------------------*/
- /// chooses the formulation, and generates the Variable of the sub-Block
- /** The MultiKnapsackAssignBlock has no Variable of its own: this generates
-  * these of the sub-Block, which the linking Constraint use. The formulation
-  * is chosen by the f_value wf of \p stvv, if it is a
-  * SimpleConfiguration< int >, else of the f_static_variables_Configuration
-  * of the BlockConfig, if it is one, else wf = 0:
+ /// chooses the formulation, i.e., whether the surrogate sub-Block is there
+ /** The formulation is a structure, since the surrogate one has one more
+  * sub-Block. It is the value s of \p strc, else of the
+  * f_structure_Configuration of the BlockConfig, which must be a
+  * SimpleConfiguration< int > (else std::invalid_argument is thrown):
   *
-  * - wf == 0, the original formulation, with the M * R sub-Block;
+  * - s == 0, the original formulation, with the M * R sub-Block;
   *
-  * - wf == 1, the surrogate formulation [see the general notes], which sets
+  * - s == 1, the surrogate formulation [see the general notes], which sets
   *   to 0 the profits of the items of the M * R sub-Block and adds the
   *   surrogate BinaryKnapsackBlock as the last sub-Block.
   *
-  * The formulation is chosen once: after the first call, the next ones do
-  * nothing. */
+  * If both are nullptr the formulation is left as it is. The formulation
+  * survives load() and deserialize(), which build the one of the
+  * BlockConfig. It can be changed only before the abstract representation
+  * is generated, else std::logic_error is thrown; if any Solver is
+  * registered to the MultiKnapsackAssignBlock, a NBModification is issued,
+  * while if any is registered to the surrogate sub-Block, the latter can
+  * not be removed and std::logic_error is thrown. */
+
+ void set_structure( Configuration * strc = nullptr ) override;
+
+/*--------------------------------------------------------------------------*/
+ /// generates the Variable of the sub-Block
+ /** The MultiKnapsackAssignBlock has no Variable of its own: this generates
+  * these of the sub-Block, which the linking Constraint use. */
 
  void generate_abstract_variables( Configuration * stvv = nullptr ) override;
 
@@ -378,9 +389,8 @@ class MultiKnapsackAssignBlock : public Block
   * (which must be a MultiKnapsackAssignBlock) and a new one whose father is
   * \p father otherwise, with the same formulation, whose sub-Block are the
   * copies of these of this one [see BinaryKnapsackBlock::get_R3_Block()].
-  * If the BlockConfig asks for the surrogate formulation and this has not
-  * chosen it yet, this chooses it first [see
-  * generate_abstract_variables()]. */
+  * A BlockConfig of the copy may then change its formulation [see
+  * set_structure()]. */
 
  Block * get_R3_Block( Configuration * r3bc = nullptr ,
                        Block * base = nullptr ,
@@ -510,14 +520,21 @@ class MultiKnapsackAssignBlock : public Block
  void build( const std::string & prfx );
 
 /*--------------------------------------------------------------------------*/
- /// the formulation that \p stvv, or else the BlockConfig, asks for
+ /// the formulation that \p strc, or else the BlockConfig, asks for
+ /** The value of \p strc, else of the f_structure_Configuration of the
+  * BlockConfig; -1 if both are nullptr. */
 
- [[nodiscard]] int asked_formulation( Configuration * stvv ) const;
+ [[nodiscard]] int asked_structure( Configuration * strc ) const;
 
 /*--------------------------------------------------------------------------*/
  /// turns the original formulation into the surrogate one, if it is not yet
 
  void add_surrogate( void );
+
+/*--------------------------------------------------------------------------*/
+ /// turns the surrogate formulation into the original one, if it is not yet
+
+ void remove_surrogate( void );
 
 /*--------------------------------------------------------------------------*/
 /*---------------------------- PRIVATE FIELDS ------------------------------*/

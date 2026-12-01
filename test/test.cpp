@@ -22,11 +22,14 @@
  * - a second load() of the same data, from memory or from a stream with
  *   comments, gives the same Block, and so does the netCDF round trip;
  *
- * - the surrogate formulation, asked by SimpleConfiguration< int > 1, has
- *   one more BinaryKnapsackBlock with all the items and the sum of the
- *   capacities, the profits of the other sub-Block at 0 and one "select"
- *   Constraint per item, with no Modification issued, and the solution of
- *   its copy in the original formulation maps back to it;
+ * - the surrogate formulation, asked by the structure of the BlockConfig
+ *   MKABCfg-srg.txt, has one more BinaryKnapsackBlock with all the items
+ *   and the sum of the capacities, the profits of the other sub-Block at 0
+ *   and one "select" Constraint per item; applying the BlockConfig to a
+ *   Block with a Solver issues a NBModification, the formulation survives
+ *   load(), can be undone before the abstract representation is generated
+ *   but not after it nor under a Solver of the surrogate sub-Block, and the
+ *   solution of a copy in the original formulation maps back to it;
  *
  * - invalid data are refused.
  *
@@ -51,6 +54,8 @@
 /*--------------------------------------------------------------------------*/
 /*------------------------------ INCLUDES ----------------------------------*/
 /*--------------------------------------------------------------------------*/
+
+#include <algorithm>
 
 #include <filesystem>
 
@@ -232,16 +237,15 @@ static bool check_abstract( MultiKnapsackAssignBlock * b ,
  }
 
 /*--------------------------------------------------------------------------*/
-/// the surrogate formulation of ins, and the copy in the original one
+/// whether b is in the surrogate formulation of ins, abstract representation
+/// included, generated with no Modification issued
 
-static bool check_surrogate( const Instance & ins )
+static bool check_surrogate_form( MultiKnapsackAssignBlock * b ,
+				  const Instance & ins )
 {
  const auto n = ins.P.size();
- std::unique_ptr< MultiKnapsackAssignBlock > b( load( ins ) );
  auto fake = new FakeSolver();
  b->register_Solver( fake );
- SimpleConfiguration< int > srg( 1 );
- b->generate_abstract_variables( & srg );
  b->generate_abstract_constraints();
  b->generate_objective();
  const auto nmods = fake->get_Modification_list().size();
@@ -281,6 +285,76 @@ static bool check_surrogate( const Instance & ins )
 		 std::to_string( j ) ) );
   }
 
+ return( true );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// whether f() throws an exception of type E
+
+template< class E , class F >
+static bool throws( F f )
+{
+ try {
+  f();
+  }
+ catch( const E & ) {
+  return( true );
+  }
+ return( false );
+ }
+
+/*--------------------------------------------------------------------------*/
+/// the surrogate formulation of ins, chosen by the BlockConfig
+
+static bool check_surrogate( const Instance & ins )
+{
+ const auto n = ins.P.size();
+ std::unique_ptr< Configuration > cfg(
+			   Configuration::deserialize( "MKABCfg-srg.txt" ) );
+ auto bc = dynamic_cast< BlockConfig * >( cfg.get() );
+ if( ! bc )
+  return( fail( ins.name , "MKABCfg-srg.txt is not a BlockConfig" ) );
+
+ // the BlockConfig applied with a Solver registered: the formulation
+ // changes, and the Solver is told by a NBModification
+ std::unique_ptr< MultiKnapsackAssignBlock > b( load( ins ) );
+ auto fake = new FakeSolver();
+ b->register_Solver( fake );
+ std::unique_ptr< BlockConfig > bc1( bc->clone() );
+ bc1->apply( b.get() );
+ const auto & mods = fake->get_Modification_list();
+ const bool nbmod = std::any_of( mods.begin() , mods.end() ,
+				 [ & b ]( const auto & mod ) {
+  auto nbm = std::dynamic_pointer_cast< NBModification >( mod );
+  return( nbm && ( nbm->get_Block() == b.get() ) );
+  } );
+ b->unregister_Solvers( true );
+ if( ! nbmod )
+  return( fail( ins.name , "no NBModification for the new formulation" ) );
+
+ if( ! check_surrogate_form( b.get() , ins ) )
+  return( false );
+
+ // once the abstract representation is there, the formulation is fixed
+ SimpleConfiguration< int > orig( 0 );
+ SimpleConfiguration< int > bad( 2 );
+ if( ! throws< std::logic_error >( [ & ]() {
+       b->set_structure( & orig ); } ) )
+  return( fail( ins.name , "formulation changed after generating" ) );
+ if( ! throws< std::invalid_argument >( [ & ]() {
+       b->set_structure( & bad ); } ) )
+  return( fail( ins.name , "invalid formulation accepted" ) );
+
+ // load() keeps the formulation of the BlockConfig
+ auto C = ins.C;
+ auto P = ins.P;
+ auto W = ins.W;
+ auto K = ins.K;
+ b->load( P.size() , ins.r , ins.m , std::move( C ) , std::move( P ) ,
+	  std::move( W ) , std::move( K ) );
+ if( ! check_surrogate_form( b.get() , ins ) )
+  return( false );
+
  // a copy in the original formulation, whose solution maps back to the
  // M * R sub-Block
  std::unique_ptr< MultiKnapsackAssignBlock > o( load( ins ) );
@@ -296,6 +370,26 @@ static bool check_surrogate( const Instance & ins )
   for( Index j = 0 ; j < n ; ++j )
    if( b->get_x( i , j ) != 1 )
     return( fail( ins.name , "solution not mapped back" ) );
+
+ // back to the original formulation, before generating: the data are
+ // these of ins again
+ std::unique_ptr< MultiKnapsackAssignBlock > r( load( ins ) );
+ r->set_structure( bc->f_structure_Configuration );
+ if( ! r->has_surrogate() )
+  return( fail( ins.name , "set_structure() did not add the surrogate" ) );
+ r->set_structure( & orig );
+ if( r->has_surrogate() || r->get_surrogate() ||
+     ( ! same_data( r.get() , ins , "back to the original formulation" ) ) )
+  return( fail( ins.name , "the surrogate not removed" ) );
+
+ // the surrogate sub-Block can not be removed under a Solver
+ r->set_structure( bc->f_structure_Configuration );
+ r->get_surrogate()->register_Solver( new FakeSolver() );
+ const bool kept = throws< std::logic_error >( [ & ]() {
+		   r->set_structure( & orig ); } );
+ r->get_surrogate()->unregister_Solvers( true );
+ if( ! kept )
+  return( fail( ins.name , "surrogate removed under a Solver" ) );
 
  return( true );
  }
