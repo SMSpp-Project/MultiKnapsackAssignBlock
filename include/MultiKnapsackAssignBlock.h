@@ -147,6 +147,8 @@ class MultiKnapsackAssignBlock : public Block
 /** @name Other initializations
  *  @{ */
 
+ using Block::load;  // restore the hidden overloaded methods
+
  /// loads the Multiple Knapsack Assignment instance from memory
  /** Loads the Multiple Knapsack Assignment instance from memory, moving the
   * data from the parameters:
