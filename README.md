@@ -42,7 +42,7 @@ These instructions will let you build the `MultiKnapsackAssignBlock` module on
 your system.
 
 The channels that distribute SMS++ are listed in its [installation
-guide](https://smspp.gitlab.io/smspp-project/latest/manual/chapters/E-installing.html); what
+guide](https://gitlab.com/smspp/smspp-project/-/wikis/Installing-SMS++); what
 follows is about building the module yourself.
 
 ### Requirements
@@ -64,7 +64,7 @@ cmake --build .
 ```
 
 The library has the same configuration options of
-[SMS++](https://smspp.gitlab.io/smspp-project/latest/manual/guides/Customize-the-Configuration.html).
+[SMS++](https://gitlab.com/smspp/smspp-project/-/wikis/Customize-the-configuration).
 
 Optionally, install the library in the system with:
 
@@ -104,7 +104,7 @@ out of the `extlib/makefile-default-paths-*` for your OS `*` and edit the
 relevant bits (commenting out all the rest).
 
 Check the [SMS++ installation
-wiki](https://smspp.gitlab.io/smspp-project/latest/manual/guides/Customize-the-Configuration.html#location-of-external-libraries)
+wiki](https://gitlab.com/smspp/smspp-project/-/wikis/Customize-the-configuration#location-of-external-libraries)
 for further details.
 
 
